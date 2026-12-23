@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>食事ログ</title>
+<meta name="description" content="食事名を入れるとカロリーと三大栄養素の目安が出る、自分専用の食事ログ">
+<meta name="theme-color" content="#ffffff">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="食事ログ">
+<link rel="manifest" href="manifest.json?v=1">
+<link rel="icon" href="icons/icon-192.png?v=1">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<p id="loading" class="center-note">読み込み中…</p>
+
+<!-- ログイン -->
+<main id="auth" class="auth" hidden>
+  <img src="icons/icon-192.png?v=1" alt="" width="72" height="72">
+  <h1>食事ログ</h1>
+  <form id="auth-form">
+    <label>メールアドレス
+      <input id="email" type="email" autocomplete="email" required>
+    </label>
+    <label>パスワード（6文字以上）
+      <input id="password" type="password" autocomplete="current-password" minlength="6" required>
+    </label>
+    <p id="auth-msg" class="error" role="alert"></p>
+    <button type="submit" class="btn primary" value="login">ログイン</button>
+    <button type="submit" class="btn" value="signup">はじめての方は新規登録</button>
+  </form>
+</main>
+
+<!-- アプリ本体 -->
+<div id="app" hidden>
+  <header class="top">
+    <strong>食事ログ</strong>
+    <button id="logout" class="link">ログアウト</button>
+  </header>
+
+  <main>
+    <!-- 記録 -->
+    <section id="tab-record">
+      <div class="datebar">
+        <button class="nav" id="day-prev" aria-label="前の日">‹</button>
+        <label class="datepick"><span id="day-label"></span><input id="day-input" type="date" aria-label="日付を選ぶ"></label>
+        <button class="nav" id="day-next" aria-label="次の日">›</button>
+      </div>
+      <div id="day-total" class="total"></div>
+
+      <div id="quick" hidden>
+        <div class="head"><h2>マイメニュー</h2><button class="link" id="quick-all">すべて見る</button></div>
+        <div id="quick-list" class="quick"></div>
+      </div>
+
+      <h2>食べたものを記録</h2>
+      <div class="form">
+        <label for="food-name">食事名</label>
+        <input id="food-name" type="text" placeholder="例：親子丼、ごはん、カップ麺" autocomplete="off" enterkeyhint="done">
+        <div id="suggest" class="suggest"></div>
+        <p id="food-note" class="note" aria-live="polite"></p>
+
+        <div id="detail" hidden>
+          <label for="amount">食べた量</label>
+          <div id="amount-chips" class="chips"></div>
+          <div class="amount-row"><input id="amount" type="text" inputmode="decimal"><span id="amount-unit"></span></div>
+          <p id="amount-hint" class="note"></p>
+
+          <div class="basis-row">
+            <label for="basis">栄養成分</label>
+            <select id="basis"></select>
+          </div>
+          <div class="nutri">
+            <label>カロリー<span class="field"><input id="n-kcal" type="text" inputmode="decimal"><i>kcal</i></span></label>
+            <label>たんぱく質<span class="field"><input id="n-protein" type="text" inputmode="decimal"><i>g</i></span></label>
+            <label>脂質<span class="field"><input id="n-fat" type="text" inputmode="decimal"><i>g</i></span></label>
+            <label>炭水化物<span class="field"><input id="n-carbs" type="text" inputmode="decimal"><i>g</i></span></label>
+          </div>
+
+          <div id="preview" class="preview" aria-live="polite"></div>
+          <button id="save-log" class="btn primary">記録する</button>
+          <button id="save-menu" class="btn">この量でマイメニューに保存</button>
+        </div>
+      </div>
+
+      <h2>この日の記録</h2>
+      <div id="day-list" class="list"></div>
+    </section>
+
+    <!-- ふりかえり -->
+    <section id="tab-summary" hidden>
+      <div class="seg" id="seg">
+        <button data-mode="day">日</button><button data-mode="week">週</button><button data-mode="month">月</button>
+      </div>
+      <div class="datebar">
+        <button class="nav" id="sum-prev" aria-label="前へ">‹</button>
+        <span id="sum-label"></span>
+        <button class="nav" id="sum-next" aria-label="次へ">›</button>
+      </div>
+      <div id="sum-body"></div>
+    </section>
+
+    <!-- マイメニュー -->
+    <section id="tab-menu" hidden>
+      <h2>マイメニュー</h2>
+      <p class="note" id="menu-note"></p>
+      <div id="menu-list" class="list"></div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-tab="record"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>記録</button>
+    <button data-tab="summary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>ふりかえり</button>
+    <button data-tab="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.5 5.2 5.5.8-4 4 1 5.6-5-2.7-5 2.7 1-5.6-4-4 5.5-.8z"/></svg>マイメニュー</button>
+  </nav>
+</div>
+
+<div id="toast" role="status" hidden><span></span><button hidden>取り消す</button></div>
+
+<script src="config.js?v=1"></script>
+<script src="foods.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

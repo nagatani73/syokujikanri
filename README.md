@@ -1,1 +1,8 @@
-# syokujikanri
+# 食事ログ
+
+食事名を入れるとカロリーと三大栄養素の目安が出て、日・週・月で振り返れる自分専用アプリ。
+
+- データの保存先：Supabase（最初に `schema.sql` を SQL Editor で実行）
+- 接続先の設定：`config.js`
+- 食べ物の目安データ：`foods.js`
+- CSS / JS を変えたら、`index.html` の `?v=` の番号を上げる（古い画面が残るのを防ぐため）

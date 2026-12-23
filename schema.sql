@@ -29,6 +29,10 @@ create table if not exists public.my_menus (
   created_at timestamptz not null default now()
 );
 
+-- 朝・昼・夜・間食の区分（前に作った表にも追加されます）
+alter table public.meal_logs add column if not exists meal text
+  check (meal in ('朝', '昼', '夜', '間食'));
+
 create index if not exists meal_logs_user_date_idx
   on public.meal_logs (user_id, eaten_on);
 create unique index if not exists my_menus_unique_idx
@@ -52,3 +56,6 @@ create policy "own my_menus" on public.my_menus
 
 revoke all on public.meal_logs, public.my_menus from anon;
 grant select, insert, update, delete on public.meal_logs, public.my_menus to authenticated;
+
+-- 変更をすぐアプリに反映する
+notify pgrst, 'reload schema';

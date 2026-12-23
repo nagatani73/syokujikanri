@@ -12,6 +12,7 @@ const db = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPA
 /* ---------- 共通 ---------- */
 const NUTRI = ["kcal", "protein", "fat", "carbs"];
 const UNITS = ["人前", "個", "袋", "本", "枚", "杯", "g"];
+const MEALS = ["朝", "昼", "夜", "間食"];
 const WD = "日月火水木金土";
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -49,7 +50,7 @@ function toast(msg, undo) {
 }
 function dbError(error) {
   console.error(error);
-  if (["PGRST205", "42P01"].includes(error.code)) toast("保存先の準備がまだです。schema.sql を Supabase で実行してください。");
+  if (["PGRST204", "PGRST205", "42P01", "42703"].includes(error.code)) toast("保存先の準備が必要です。最新の schema.sql を Supabase で実行してください。");
   else if (/fetch|network|load failed/i.test(error.message || "")) toast("通信できませんでした。電波を確認して、もう一度お試しください。");
   else toast("うまくいきませんでした。もう一度お試しください。");
 }
@@ -61,7 +62,8 @@ async function busy(btn, fn) {
 }
 
 /* ---------- 状態 ---------- */
-const state = { user: null, tab: "record", date: today(), knownToday: today(), logs: [], menus: [], mode: "week", sumDate: today() };
+const mealByTime = () => { const h = new Date().getHours(); return h >= 4 && h < 10 ? "朝" : h >= 10 && h < 15 ? "昼" : h >= 15 && h < 17 ? "間食" : "夜"; };
+const state = { user: null, tab: "record", date: today(), meal: mealByTime(), hiddenAt: 0, knownToday: today(), logs: [], menus: [], mode: "week", sumDate: today() };
 const form = { unit: "人前", hints: [], filled: false, edited: false, };
 
 /* ---------- ログイン ---------- */
@@ -102,6 +104,7 @@ db.auth.onAuthStateChange((_ev, session) => {
 });
 function start() {
   state.date = state.sumDate = state.knownToday = today();
+  setMeal(mealByTime());
   resetForm(); renderMenus();
   showOnly("app");
   openTab("record");
@@ -122,7 +125,9 @@ function openTab(tab) {
 document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => openTab(b.dataset.tab); });
 $("quick-all").onclick = () => openTab("menu");
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden || !state.user) return;
+  if (document.hidden) { state.hiddenAt = Date.now(); return; }
+  if (!state.user) return;
+  if (Date.now() - state.hiddenAt > 30 * 60 * 1000) setMeal(mealByTime()); // しばらくぶりなら時間帯に合わせ直す
   const t = today();
   if (t !== state.knownToday) { // 日付が変わっていたら今日に合わせる
     if (state.date === state.knownToday) state.date = t;
@@ -141,11 +146,22 @@ const totalHtml = (cap, t) => `<div class="total num"><div class="cap">${cap}</d
   <div class="pfc"><div>たんぱく質<b>${gText(t.protein)}g</b></div><div>脂質<b>${gText(t.fat)}g</b></div><div>炭水化物<b>${gText(t.carbs)}g</b></div></div></div>`;
 const pfcLine = (t) => `た ${gText(t.protein)}g・脂 ${gText(t.fat)}g・炭 ${gText(t.carbs)}g`;
 function renderLogs(box, logs, reload) {
-  box.innerHTML = logs.length ? logs.map((l) => `<div class="row num"><div class="main"><b>${esc(l.name)}</b>
-    <div class="sub">${esc(amountText(l.amount, l.unit))}　${pfcLine(l)}</div></div>
-    <span class="k">${kcalText(l.kcal)} kcal</span>
-    <button class="del" data-id="${l.id}" aria-label="${esc(l.name)}の記録を削除">削除</button></div>`).join("")
-    : `<p class="note">まだ記録がありません。</p>`;
+  const row = (l) => `<div class="row num"><div class="main"><b>${esc(l.name)}</b>
+    <div class="sub">${esc(amountText(l.amount, l.unit))}・${kcalText(l.kcal)} kcal<br>${pfcLine(l)}</div></div>
+    <select data-id="${l.id}" aria-label="${esc(l.name)}の区分">${l.meal ? "" : `<option value="">なし</option>`}${
+      MEALS.map((m) => `<option${m === l.meal ? " selected" : ""}>${m}</option>`).join("")}</select>
+    <button class="del" data-id="${l.id}" aria-label="${esc(l.name)}の記録を削除">削除</button></div>`;
+  box.innerHTML = [...MEALS, null].map((m) => {
+    const g = logs.filter((l) => (l.meal || null) === m);
+    return g.length ? `<div class="group num"><span>${m || "区分なし"}</span><span>${kcalText(sum(g).kcal)} kcal</span></div>${g.map(row).join("")}` : "";
+  }).join("") || `<p class="note">まだ記録がありません。</p>`;
+  box.querySelectorAll("select").forEach((s) => {
+    s.onchange = () => busy(s, async () => {
+      const { error } = await db.from("meal_logs").update({ meal: s.value }).eq("id", s.dataset.id);
+      if (error) dbError(error);
+      reload();
+    });
+  });
   box.querySelectorAll(".del").forEach((b) => {
     b.onclick = () => busy(b, async () => {
       const log = logs.find((l) => l.id === b.dataset.id);
@@ -162,6 +178,12 @@ function renderLogs(box, logs, reload) {
 }
 
 /* ---------- 記録 ---------- */
+$("meal").innerHTML = MEALS.map((m) => `<button data-meal="${m}">${m}</button>`).join("");
+function setMeal(m) {
+  state.meal = m;
+  $("meal").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.meal === m));
+}
+$("meal").querySelectorAll("button").forEach((b) => { b.onclick = () => setMeal(b.dataset.meal); });
 async function fetchLogs(from, to) {
   const { data, error } = await db.from("meal_logs").select("*")
     .gte("eaten_on", from).lte("eaten_on", to).order("created_at");
@@ -190,12 +212,12 @@ $("day-input").onchange = (e) => { if (e.target.value) setDate(e.target.value); 
 $("day-input").onclick = (e) => { try { e.target.showPicker(); } catch { /* 対応していない端末は標準の動きに任せる */ } };
 
 async function addLog(name, unit, amount, per) {
-  const date = state.date;
+  const date = state.date, meal = state.meal;
   const { data, error } = await db.from("meal_logs")
-    .insert({ user_id: state.user.id, eaten_on: date, name, unit, amount, ...scale(per, amount, unit) }).select("id").single();
+    .insert({ user_id: state.user.id, eaten_on: date, meal, name, unit, amount, ...scale(per, amount, unit) }).select("id").single();
   if (error) { dbError(error); return false; }
   if (state.tab === "record") loadDay();
-  toast(`${dayLabel(date)}に「${name}」を記録しました`, async () => {
+  toast(`${dayLabel(date)}の${meal}に「${name}」を記録しました`, async () => {
     const { error: e2 } = await db.from("meal_logs").delete().eq("id", data.id);
     if (e2) dbError(e2);
     if (state.tab === "record") loadDay();
@@ -356,7 +378,7 @@ function renderMenus() {
   $("quick-list").querySelectorAll("button").forEach((b) => { b.onclick = () => recordMenu(b, quick[b.dataset.i]); });
 
   $("menu-note").textContent = menus.length
-    ? `「記録」を押すと、${dayLabel(state.date)}に記録します。`
+    ? `「記録」を押すと、${dayLabel(state.date)}の「${state.meal}」に記録します。`
     : "まだありません。「記録」の画面で食事名と量を入れて、「この量でマイメニューに保存」を押すと、ここに並びます。";
   $("menu-list").innerHTML = menus.map((m, i) => `<div class="row num"><div class="main"><b>${esc(m.name)}</b>
     <div class="sub">${menuLine(m)}<br>${pfcLine(scale(m, m.amount, m.unit))}</div></div>

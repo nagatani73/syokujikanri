@@ -9,6 +9,20 @@ if (!window.supabase) {
 }
 const db = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_KEY);
 
+/* ---------- 新しい版が出ていたら自動で切り替える ---------- */
+const VERSION = Number(new URL(document.currentScript.src).searchParams.get("v"));
+$("version").textContent = `版 ${VERSION}`;
+async function checkUpdate() {
+  try {
+    if ($("food-name").value) return; // 入力中は切り替えない
+    const res = await fetch(`./index.html?t=${Date.now()}`, { cache: "no-store" });
+    const m = res.ok && (await res.text()).match(/app\.js\?v=(\d+)/);
+    const tried = new URLSearchParams(location.search).get("v");
+    if (m && Number(m[1]) > VERSION && tried !== m[1] && !$("food-name").value && !$("password").value) location.replace(`./?v=${m[1]}`);
+  } catch { /* 通信できないときは今の版のまま使う */ }
+}
+checkUpdate();
+
 /* ---------- 共通 ---------- */
 const NUTRI = ["kcal", "protein", "fat", "carbs"];
 const UNITS = ["人前", "個", "袋", "本", "枚", "杯", "g"];
@@ -126,6 +140,7 @@ document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => ope
 $("quick-all").onclick = () => openTab("menu");
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { state.hiddenAt = Date.now(); return; }
+  checkUpdate();
   if (!state.user) return;
   if (Date.now() - state.hiddenAt > 30 * 60 * 1000) setMeal(mealByTime()); // しばらくぶりなら時間帯に合わせ直す
   const t = today();
@@ -362,7 +377,7 @@ function renderSuggest(near) {
 }
 $("food-name").addEventListener("input", () => {
   const text = $("food-name").value;
-  if (!text.trim() && !form.edited) return resetForm();
+  if (!text.trim()) return resetForm(); // 名前を消したら最初からやり直し
   const { exact, near } = search(text);
   renderSuggest(near.filter((f) => f !== exact));
   $("detail").hidden = false;

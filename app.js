@@ -230,6 +230,57 @@ const FOOD_LIST = window.FOODS.map(([names, unit, kcal, protein, fat, carbs, ...
   name: names.split("|")[0], keys: names.split("|").map(normalize), unit, kcal, protein, fat, carbs, hints,
   amount: hints[0] ? hints[0][1] : baseOf(unit), menu: false,
 }));
+/* 名前からの推測：似た料理 → 料理の種類、の順に探し、具と大盛りなどのぶんを調整する */
+const words = (s) => s.split("|").map(normalize);
+const KINDS = window.FOOD_KINDS.map(([w, name, unit, kcal, protein, fat, carbs, amount]) => ({ keys: words(w), name, unit, kcal, protein, fat, carbs, amount, hints: [] }));
+const EXTRAS = window.FOOD_EXTRAS.map(([w, ...v]) => ({ keys: words(w), v }));
+const SIZES = [["特盛|メガ", 1.6], ["大盛り|大盛|ビッグ", 1.3], ["小盛り|小盛|少なめ|ミニ", 0.7], ["ハーフ", 0.5]].map(([w, r]) => [words(w), r]);
+const NOT_FOOD_END = words("なし|かき|もも|たこ|いか|みず|のり|水"); // 別の意味になりやすい短いことば
+function estimate(text) {
+  let q = normalize(text).replace(/[()「」【】\[\]]/g, ""), rate = 1;
+  for (const [ws, r] of SIZES) for (const w of ws) if (q.includes(w) && q !== w) { q = q.replace(w, ""); rate *= r; }
+  const set = normalize("定食");
+  if (q.endsWith(set)) { // 定食は、おかず＋ごはん200g＋味噌汁
+    const main = estimate(q.slice(0, -set.length)) || { unit: "人前", amount: 1, kcal: 320, protein: 20, fat: 20, carbs: 14, from: "" };
+    const n = main.unit === "個" && main.kcal < 100 ? 5 : main.amount; // 餃子や唐揚げは5個ぶん
+    const t = scale(main, n, main.unit), add = [357, 8, 2, 79];
+    return { name: text, unit: "人前", amount: 1, hints: [], from: "定食",
+      ...Object.fromEntries(NUTRI.map((k, i) => [k, r1((t[k] + add[i]) * rate)])) };
+  }
+  let best = null, bestKey = "";
+  const consider = (test) => FOOD_LIST.forEach((f) => f.keys.forEach((k) => {
+    if (k.length > 1 && k.length > bestKey.length && test(k)) { best = f; bestKey = k; }
+  }));
+  consider((k) => q === k || (q.endsWith(k) && !NOT_FOOD_END.includes(k)));
+  if (!best) {
+    for (const kind of KINDS) {
+      const k = kind.keys.find((w) => (/^[ぁ-ゖー]{1,2}$/.test(w) ? q.endsWith(w) : q.includes(w))); // 短いことばは名前の最後だけ見る
+      if (k) { best = kind; bestKey = k; break; }
+    }
+    const byKind = best, kindKey = bestKey;
+    // 種類のことばが名前の最後でなければ、名前に含まれる料理のほうを優先する
+    if (!best || !q.endsWith(kindKey)) {
+      best = null; bestKey = "";
+      consider((k) => k.length > 2 && q.includes(k));
+      if (!best) { best = byKind; bestKey = kindKey; }
+    }
+  }
+  if (!best) return null;
+  const v = Object.fromEntries(NUTRI.map((k) => [k, best[k]]));
+  let amount = best.amount;
+  if (best.unit === "g") amount = rate === 1 ? amount : Math.round(amount * rate / 10) * 10;
+  else {
+    const rest = q.replace(bestKey, "");
+    if (best.kcal >= 40) for (const x of EXTRAS) {
+      if (!x.keys.some((w) => rest.includes(w))) continue;
+      const cut = Math.min(1, best.kcal * 0.4 / x.v[0]); // 小さい食べ物に具を足しすぎない
+      NUTRI.forEach((k, i) => { v[k] += x.v[i] * cut; });
+    }
+    NUTRI.forEach((k) => { v[k] = r1(v[k] * rate); });
+    v.kcal = Math.round(v.kcal);
+  }
+  return { ...v, name: text, unit: best.unit, amount, hints: best.hints, from: best.name };
+}
 const menuFoods = () => state.menus.map((m) => ({
   ...m, amount: Number(m.amount), keys: [normalize(m.name)], menu: true,
   hints: (FOOD_LIST.find((f) => f.unit === m.unit && f.keys.includes(normalize(m.name))) || { hints: [] }).hints,
@@ -292,7 +343,7 @@ function fill(f) {
   form.hints = f.hints;
   form.filled = true; form.edited = false;
   setUnit(f.unit, f.amount);
-  $("food-note").textContent = f.menu ? "マイメニューの値を入れました。" : "目安の値を入れました。数値は直せます。";
+  $("food-note").textContent = f.from ? `「${f.from}」をもとにした推測です。違うときは、近いものを選ぶか数値を直してください。` : f.menu ? "マイメニューの値を入れました。" : "目安の値を入れました。数値は直せます。";
 }
 function renderSuggest(near) {
   const box = $("suggest");
@@ -316,7 +367,8 @@ $("food-name").addEventListener("input", () => {
   renderSuggest(near.filter((f) => f !== exact));
   $("detail").hidden = false;
   if (form.edited) return; // 自分で直した数値は消さない
-  if (exact) return fill(exact);
+  const guess = exact || estimate(text);
+  if (guess) return fill(guess);
   if (form.filled || !$("amount").value) {
     NUTRI.forEach((k) => { $("n-" + k).value = ""; });
     form.hints = []; form.filled = false;
@@ -324,7 +376,7 @@ $("food-name").addEventListener("input", () => {
   }
   $("food-note").textContent = near.length
     ? "近いものを上から選ぶか、下に栄養成分を入力してください。"
-    : "目安データにありません。パッケージなどの栄養成分を入力してください。";
+    : "名前から推測できませんでした。パッケージなどの栄養成分を入力してください。";
 });
 $("food-name").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); });
 $("amount").addEventListener("input", renderAmount);
